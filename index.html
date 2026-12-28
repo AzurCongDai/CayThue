@@ -1,0 +1,1265 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>LCT-Azur — Dịch Vụ Cày Thuê Blox Fruit</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Be Vietnam Pro"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            azur: {
+              400: '#38bdf8',
+              500: '#0ea5e9',
+              600: '#0284c7',
+              700: '#0369a1',
+              glow: 'rgba(14, 165, 233, 0.35)',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      background-color: #050a14;
+      color: #f1f5f9;
+      font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+    .bg-grid {
+      background-image:
+        radial-gradient(circle at 15% 15%, rgba(14, 165, 233, 0.14), transparent 35%),
+        radial-gradient(circle at 85% 20%, rgba(34, 211, 238, 0.10), transparent 35%),
+        radial-gradient(circle at 50% 90%, rgba(2, 132, 199, 0.10), transparent 40%),
+        linear-gradient(to right, rgba(148, 163, 184, 0.04) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+    }
+    .glass {
+      background: rgba(12, 22, 42, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(56, 189, 248, 0.16);
+    }
+    .glass-card {
+      background: linear-gradient(145deg, rgba(15, 27, 50, 0.82), rgba(8, 15, 30, 0.88));
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(56, 189, 248, 0.15);
+      transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .glass-card:hover {
+      border-color: rgba(56, 189, 248, 0.42);
+      box-shadow: 0 12px 32px -12px rgba(14, 165, 233, 0.28);
+      transform: translateY(-2px);
+    }
+    .azur-glow {
+      box-shadow: 0 0 24px -4px rgba(14, 165, 233, 0.45);
+    }
+    .shake {
+      animation: shake 0.4s cubic-bezier(.36,.07,.19,.97) both;
+    }
+    @keyframes shake {
+      10%, 90% { transform: translate3d(-2px, 0, 0); }
+      20%, 80% { transform: translate3d(4px, 0, 0); }
+      30%, 50%, 70% { transform: translate3d(-6px, 0, 0); }
+      40%, 60% { transform: translate3d(6px, 0, 0); }
+    }
+    .toast-enter {
+      animation: slideUp 0.25s ease-out forwards;
+    }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    /* Custom scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #070e1c; }
+    ::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.35); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(56, 189, 248, 0.6); }
+  </style>
+</head>
+<body class="bg-grid selection:bg-sky-500/30 selection:text-sky-200">
+  <div id="app"></div>
+  <div id="toast-container" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2 w-[calc(100%-2rem)] max-w-sm pointer-events-none"></div>
+
+  <script>
+    // =========================================================================
+    // CẤU HÌNH SUPABASE (Điền URL và Anon Key nếu muốn kết nối trực tiếp)
+    // =========================================================================
+    const SUPABASE_CONFIG = {
+      url: localStorage.getItem('lct_sb_url') || '',       // VD: 'https://xxxx.supabase.co'
+      anonKey: localStorage.getItem('lct_sb_key') || '',   // VD: 'eyJhbGciOi...'
+      bucket: 'service-images'
+    };
+
+    const ADMIN_PIN = '281000';
+    const USER_PIN = '2810';
+    const STORAGE_KEY_PRODUCTS = 'lct_azur_products_v1';
+    const STORAGE_KEY_CART = 'lct_azur_cart_v1';
+    const STORAGE_KEY_SESSION = 'lct_azur_session_v1';
+
+    const STORAGE_KEY_CATEGORIES = 'lct_azur_categories_v1';
+    const DEFAULT_CATEGORIES = ['Level', 'V4', 'Kiếm/Súng', 'Raid', 'Trái Ác Quỷ', 'Combo'];
+    function getCustomCategories() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY_CATEGORIES) || '[]');
+        return Array.isArray(raw) ? raw : [];
+      } catch {
+        return [];
+      }
+    }
+    function getAllCategories(includeAll = true) {
+      const merged = Array.from(new Set([...DEFAULT_CATEGORIES, ...getCustomCategories()]));
+      return includeAll ? ['Tất cả', ...merged] : merged;
+    }
+    function addCustomCategory(name) {
+      const clean = String(name || '').trim();
+      if (!clean) return '';
+      const existing = getAllCategories(false);
+      if (!existing.some(c => c.toLowerCase() === clean.toLowerCase())) {
+        const nextCustom = Array.from(new Set([...getCustomCategories(), clean]));
+        localStorage.setItem(STORAGE_KEY_CATEGORIES, JSON.stringify(nextCustom));
+        showToast(`Đã thêm mục "${clean}"`);
+      }
+      return clean;
+    }
+
+    let supabaseClient = null;
+    if (SUPABASE_CONFIG.url && SUPABASE_CONFIG.anonKey && window.supabase) {
+      try {
+        supabaseClient = window.supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      } catch (e) {
+        console.warn('Không thể khởi tạo Supabase:', e);
+      }
+    }
+
+    // Dữ liệu mẫu (mock data) khi chưa kết nối Supabase
+    const DEFAULT_PRODUCTS = [
+      {
+        id: '10000000-0000-4000-8000-000000000001',
+        name: 'Cày Max Level (1 → Max)',
+        category: 'Level',
+        description: 'Cày tay + script sạch không khóa acc. Tặng kèm nhiều Beli và mảnh vỡ.',
+        price: 45000,
+        image_url: '',
+        is_active: true,
+        created_at: new Date().toISOString()
+      },
+      {
+        id: '10000000-0000-4000-8000-000000000002',
+        name: 'Up Race V4 Full Gear',
+        category: 'V4',
+        description: 'Hỗ trợ kéo Trial đầy đủ các tộc (Cyborg, Shark, Angel, Mink, Human, Ghoul).',
+        price: 120000,
+        image_url: '',
+        is_active: true,
+        created_at: new Date().toISOString()
+      },
+      {
+        id: '10000000-0000-4000-8000-000000000003',
+        name: 'Lấy Cursed Dual Katana (CDK)',
+        category: 'Kiếm/Súng',
+        description: 'Hoàn thành full nhiệm vụ Yama & Tushita, rèn song kiếm huyền thoại CDK.',
+        price: 60000,
+        image_url: '',
+        is_active: true,
+        created_at: new Date().toISOString()
+      },
+      {
+        id: '10000000-0000-4000-8000-000000000004',
+        name: 'Thức Tỉnh Full Trái (Raid)',
+        category: 'Raid',
+        description: 'Kéo đủ 6 đợt Raid (Dough, Phoenix, Buddha, Magma...) mở khóa full chiêu.',
+        price: 35000,
+        image_url: '',
+        is_active: true,
+        created_at: new Date().toISOString()
+      },
+      {
+        id: '10000000-0000-4000-8000-000000000005',
+        name: 'Lấy Soul Guitar + Mastery 300',
+        category: 'Kiếm/Súng',
+        description: 'Canh trăng tròn, giải đố đầy đủ và farm nguyên liệu chế tạo Soul Guitar.',
+        price: 55000,
+        image_url: '',
+        is_active: true,
+        created_at: new Date().toISOString()
+      },
+      {
+        id: '10000000-0000-4000-8000-000000000006',
+        name: 'Farm 10.000 Fragment (F)',
+        category: 'Raid',
+        description: 'Cày mảnh vỡ siêu tốc phục vụ nâng cấp V4, thức tỉnh trái hoặc đổi tộc.',
+        price: 25000,
+        image_url: '',
+        is_active: true,
+        created_at: new Date().toISOString()
+      },
+      {
+        id: '10000000-0000-4000-8000-000000000007',
+        name: 'Random & Cày Mastery Trái Ác Quỷ',
+        category: 'Trái Ác Quỷ',
+        description: 'Cày từ Mastery 1 lên 600 cho bất kỳ Trái Ác Quỷ nào (Kitsune, Leopard, Dough...).',
+        price: 40000,
+        image_url: '',
+        is_active: true,
+        created_at: new Date().toISOString()
+      },
+      {
+        id: '10000000-0000-4000-8000-000000000008',
+        name: 'Combo Tân Thủ VIP (Max + CDK + SG)',
+        category: 'Combo',
+        description: 'Tiết kiệm 30% khi đặt trọn gói: Max Level + Cursed Dual Katana + Soul Guitar.',
+        price: 130000,
+        image_url: '',
+        is_active: true,
+        created_at: new Date().toISOString()
+      }
+    ];
+
+    // Trạng thái ứng dụng
+    const state = {
+      role: localStorage.getItem(STORAGE_KEY_SESSION) || null, // null | 'user' | 'admin'
+      previewUserMode: false,
+      products: [],
+      loadingProducts: false,
+      searchQuery: '',
+      selectedCategory: 'Tất cả',
+      cart: JSON.parse(localStorage.getItem(STORAGE_KEY_CART) || '[]'),
+      cartOpen: false,
+      includeDetails: true,
+      receiptStyle: 'framed', // 'framed' | 'compact'
+      pinInput: '',
+      pinShow: false,
+      pinError: '',
+      // Modal state
+      productModalOpen: false,
+      editingProduct: null,
+      deleteConfirmId: null,
+      sqlModalOpen: false,
+    };
+
+    // Format tiền VND
+    function formatVND(num) {
+      return Math.round(Number(num) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    }
+
+    // Toast Notification
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const colors = {
+        success: 'border-sky-400/50 bg-[#0b192f]/95 text-sky-100',
+        error: 'border-rose-400/50 bg-[#2a0f19]/95 text-rose-100',
+        info: 'border-cyan-400/40 bg-[#0a1a2e]/95 text-cyan-100'
+      };
+      const iconName = type === 'error' ? 'alert-circle' : type === 'info' ? 'info' : 'check-circle-2';
+      toast.className = `toast-enter pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-xl backdrop-blur-md text-sm font-medium ${colors[type] || colors.success}`;
+      toast.innerHTML = `<i data-lucide="${iconName}" class="w-4 h-4 shrink-0"></i><span>${escapeHtml(message)}</span>`;
+      container.appendChild(toast);
+      lucide.createIcons({ nodes: [toast] });
+      setTimeout(() => {
+        toast.style.transition = 'opacity 0.25s ease, transform 0.25s ease';
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(8px)';
+        setTimeout(() => toast.remove(), 260);
+      }, 2800);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    // SVG Artwork riêng biệt theo từng danh mục
+    function getCategorySVG(category) {
+      const styles = {
+        'Level': { bg1: '#0c2d5c', bg2: '#071429', accent: '#38bdf8', icon: 'zap', label: 'MAX LV' },
+        'V4': { bg1: '#1b1d52', bg2: '#090d24', accent: '#22d3ee', icon: 'crown', label: 'RACE V4' },
+        'Kiếm/Súng': { bg1: '#12294a', bg2: '#08111f', accent: '#60a5fa', icon: 'swords', label: 'MYTHIC' },
+        'Raid': { bg1: '#2d163b', bg2: '#0d0919', accent: '#c084fc', icon: 'flame', label: 'RAID' },
+        'Trái Ác Quỷ': { bg1: '#0f333a', bg2: '#07151a', accent: '#2dd4bf', icon: 'sparkles', label: 'FRUIT' },
+        'Combo': { bg1: '#3b2410', bg2: '#140c06', accent: '#fbbf24', icon: 'package', label: 'VIP COMBO' },
+      };
+      const s = styles[category] || styles['Level'];
+      return `
+        <div class="relative w-full h-full overflow-hidden flex items-center justify-center" style="background: linear-gradient(135deg, ${s.bg1}, ${s.bg2});">
+          <svg class="absolute inset-0 w-full h-full opacity-25" viewBox="0 0 240 140" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="190" cy="20" r="70" fill="${s.accent}" fill-opacity="0.35"/>
+            <circle cx="30" cy="130" r="55" fill="${s.accent}" fill-opacity="0.22"/>
+            <path d="M0 105 L60 75 L120 95 L185 50 L240 70 L240 140 L0 140 Z" fill="${s.accent}" fill-opacity="0.12"/>
+          </svg>
+          <div class="relative z-10 flex flex-col items-center gap-1.5">
+            <div class="w-12 h-12 rounded-2xl flex items-center justify-center border border-white/15 bg-white/5 shadow-lg" style="color:${s.accent}">
+              <i data-lucide="${s.icon}" class="w-6 h-6"></i>
+            </div>
+            <span class="font-mono text-[10px] tracking-[0.2em] font-bold uppercase px-2 py-0.5 rounded-full bg-black/35 border border-white/10" style="color:${s.accent}">${s.label}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    // Lưu / Tải dữ liệu sản phẩm (Supabase hoặc localStorage fallback)
+    async function loadProducts() {
+      state.loadingProducts = true;
+      render();
+      if (supabaseClient) {
+        const { data, error } = await supabaseClient
+          .from('products')
+          .select('*')
+          .order('created_at', { ascending: false });
+        if (!error && Array.isArray(data)) {
+          state.products = data;
+          state.loadingProducts = false;
+          render();
+          return;
+        } else {
+          showToast('Lỗi kết nối Supabase, đang dùng dữ liệu tạm.', 'info');
+        }
+      }
+      const saved = localStorage.getItem(STORAGE_KEY_PRODUCTS);
+      if (saved) {
+        try {
+          state.products = JSON.parse(saved);
+        } catch {
+          state.products = [...DEFAULT_PRODUCTS];
+        }
+      } else {
+        state.products = [...DEFAULT_PRODUCTS];
+        localStorage.setItem(STORAGE_KEY_PRODUCTS, JSON.stringify(state.products));
+      }
+      state.loadingProducts = false;
+      render();
+    }
+
+    function saveLocalProducts() {
+      localStorage.setItem(STORAGE_KEY_PRODUCTS, JSON.stringify(state.products));
+    }
+
+    function saveCart() {
+      localStorage.setItem(STORAGE_KEY_CART, JSON.stringify(state.cart));
+    }
+
+    // Giỏ hàng logic
+    function addToCart(productId) {
+      const product = state.products.find(p => p.id === productId);
+      if (!product) return;
+      const existing = state.cart.find(item => item.id === productId);
+      if (existing) {
+        existing.qty += 1;
+      } else {
+        state.cart.push({ id: product.id, name: product.name, price: product.price, category: product.category, qty: 1 });
+      }
+      saveCart();
+      showToast(`Đã thêm "${product.name}" vào giỏ hàng`);
+      render();
+    }
+
+    function updateCartQty(productId, delta) {
+      const idx = state.cart.findIndex(item => item.id === productId);
+      if (idx === -1) return;
+      state.cart[idx].qty += delta;
+      if (state.cart[idx].qty <= 0) {
+        state.cart.splice(idx, 1);
+      }
+      saveCart();
+      render();
+    }
+
+    function removeFromCart(productId) {
+      state.cart = state.cart.filter(item => item.id !== productId);
+      saveCart();
+      render();
+    }
+
+    function getCartTotals() {
+      const x = state.cart.reduce((sum, item) => sum + (item.price * item.qty), 0);
+      const y = Math.round(x * 0.1);
+      const txFee = Math.round(x * 0.02);
+      const secFee = Math.round(x * 0.03);
+      const total = x + y + txFee + secFee;
+      const count = state.cart.reduce((sum, item) => sum + item.qty, 0);
+      return { x, y, txFee, secFee, total, count };
+    }
+
+    // Tạo nội dung biên lai TXT (Mẫu đầy đủ khung đẹp / Mẫu rút gọn)
+    function buildOrderText() {
+      const { x, y, txFee, secFee, total } = getCartTotals();
+      const lines = [];
+      if (state.receiptStyle === 'framed') {
+        lines.push('══════════════════════════════');
+        lines.push('   Dịch Vụ Cày Thuê - Blox Fruit');
+        lines.push('        Đơn vị : LCT-Azur');
+        lines.push('──────────────────────────────');
+        lines.push(`Giá thành              : ${formatVND(x)}`);
+        lines.push(`Thuế Điện Tử           : ${formatVND(y)} (10%)`);
+        lines.push(`Phí Xử Lý Giao Dịch    : ${formatVND(txFee)} (2%)`);
+        lines.push(`Phí bảo mật thông tin  : ${formatVND(secFee)} (3%)`);
+        lines.push('──────────────────────────────');
+        lines.push(`Tổng                   : ${formatVND(total)}vnd`);
+        if (state.includeDetails && state.cart.length > 0) {
+          lines.push('──────────────────────────────');
+          lines.push('Chi tiết dịch vụ:');
+          state.cart.forEach(item => {
+            lines.push(`• ${item.name} x${item.qty} (${formatVND(item.price * item.qty)})`);
+          });
+        }
+        lines.push('══════════════════════════════');
+      } else {
+        lines.push('Dịch Vụ Cày Thuê - Blox Fruit');
+        lines.push('Đơn vị : LCT-Azur');
+        lines.push(`Giá thành : ${formatVND(x)}`);
+        lines.push(`Thuế Điện Tử : ${formatVND(y)} ( 10%)`);
+        lines.push(`Phí Xử Lý Giao Dịch : ${formatVND(txFee)} ( 2%)`);
+        lines.push(`Phí bảo mật thông tin : ${formatVND(secFee)} ( 3%)`);
+        lines.push(`Tổng : ${formatVND(total)}vnd`);
+        if (state.includeDetails && state.cart.length > 0) {
+          lines.push('');
+          lines.push('Chi tiết dịch vụ:');
+          state.cart.forEach(item => {
+            lines.push(`- ${item.name} x${item.qty} : ${formatVND(item.price * item.qty)}`);
+          });
+        }
+      }
+      return lines.join('\n');
+    }
+
+    // Copy clipboard hỗ trợ mọi trình duyệt mobile
+    async function copyOrderText() {
+      const text = buildOrderText();
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          throw new Error('Fallback');
+        }
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        ta.style.top = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      showToast('Đã sao chép đơn hàng! Hãy dán và gửi vào inbox Admin.');
+    }
+
+    // Đăng nhập PIN
+    function handlePinSubmit(e) {
+      if (e) e.preventDefault();
+      const val = state.pinInput.trim();
+      if (val === ADMIN_PIN) {
+        state.role = 'admin';
+        state.previewUserMode = false;
+        state.pinError = '';
+        state.pinInput = '';
+        localStorage.setItem(STORAGE_KEY_SESSION, 'admin');
+        showToast('Đăng nhập quyền Quản Trị (Admin) thành công!');
+        render();
+      } else if (val === USER_PIN) {
+        state.role = 'user';
+        state.previewUserMode = false;
+        state.pinError = '';
+        state.pinInput = '';
+        localStorage.setItem(STORAGE_KEY_SESSION, 'user');
+        showToast('Chào mừng bạn đến với LCT-Azur!');
+        render();
+      } else {
+        state.pinError = 'Mã PIN không chính xác';
+        render();
+        const card = document.getElementById('pin-card');
+        if (card) {
+          card.classList.remove('shake');
+          void card.offsetWidth;
+          card.classList.add('shake');
+        }
+      }
+    }
+
+    function logout() {
+      state.role = null;
+      state.previewUserMode = false;
+      state.cartOpen = false;
+      localStorage.removeItem(STORAGE_KEY_SESSION);
+      showToast('Đã đăng xuất', 'info');
+      render();
+    }
+
+    // Admin CRUD
+    function openProductModal(product = null) {
+      state.editingProduct = product;
+      state.productModalOpen = true;
+      render();
+    }
+
+    function closeProductModal() {
+      state.productModalOpen = false;
+      state.editingProduct = null;
+      render();
+    }
+
+    async function handleSaveProduct(e) {
+      e.preventDefault();
+      const form = e.target;
+      const name = form.name.value.trim();
+      const category = addCustomCategory(form.category.value) || 'Level';
+      const price = parseInt(form.price.value, 10) || 0;
+      const description = form.description.value.trim();
+      const image_url = form.image_url.value.trim();
+      const is_active = form.is_active.checked;
+
+      if (!name || price <= 0) {
+        showToast('Vui lòng nhập tên dịch vụ và giá hợp lệ.', 'error');
+        return;
+      }
+
+      if (state.editingProduct) {
+        const id = state.editingProduct.id;
+        const payload = { name, category, price, description, image_url, is_active };
+        if (supabaseClient) {
+          const { error } = await supabaseClient.from('products').update(payload).eq('id', id);
+          if (error) {
+            showToast('Lỗi cập nhật Supabase: ' + error.message, 'error');
+            return;
+          }
+        }
+        state.products = state.products.map(p => p.id === id ? { ...p, ...payload } : p);
+        saveLocalProducts();
+        showToast('Đã cập nhật dịch vụ thành công!');
+      } else {
+        const newItem = {
+          id: (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now()),
+          name, category, price, description, image_url, is_active,
+          created_at: new Date().toISOString()
+        };
+        if (supabaseClient) {
+          const { data, error } = await supabaseClient.from('products').insert([{ name, category, price, description, image_url, is_active }]).select();
+          if (error) {
+            showToast('Lỗi đăng lên Supabase: ' + error.message, 'error');
+            return;
+          }
+          if (data && data[0]) newItem.id = data[0].id;
+        }
+        state.products.unshift(newItem);
+        saveLocalProducts();
+        showToast('Đăng dịch vụ mới thành công!');
+      }
+      closeProductModal();
+    }
+
+    async function toggleProductActive(id) {
+      const target = state.products.find(p => p.id === id);
+      if (!target) return;
+      const next = !target.is_active;
+      if (supabaseClient) {
+        await supabaseClient.from('products').update({ is_active: next }).eq('id', id);
+      }
+      target.is_active = next;
+      saveLocalProducts();
+      showToast(next ? 'Đã mở nhận đơn dịch vụ' : 'Đã tạm ngưng dịch vụ', 'info');
+      render();
+    }
+
+    async function confirmDeleteProduct() {
+      const id = state.deleteConfirmId;
+      if (!id) return;
+      if (supabaseClient) {
+        await supabaseClient.from('products').delete().eq('id', id);
+      }
+      state.products = state.products.filter(p => p.id !== id);
+      state.cart = state.cart.filter(c => c.id !== id);
+      saveLocalProducts();
+      saveCart();
+      state.deleteConfirmId = null;
+      showToast('Đã xóa dịch vụ', 'info');
+      render();
+    }
+
+    // Upload ảnh (lên Supabase Storage nếu có, không thì đọc Base64 tạm)
+    async function handleImageUpload(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const urlField = document.getElementById('prod-image-url');
+      if (supabaseClient) {
+        const ext = file.name.split('.').pop();
+        const fileName = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+        const { error } = await supabaseClient.storage.from(SUPABASE_CONFIG.bucket).upload(fileName, file);
+        if (!error) {
+          const { data } = supabaseClient.storage.from(SUPABASE_CONFIG.bucket).getPublicUrl(fileName);
+          if (data?.publicUrl && urlField) {
+            urlField.value = data.publicUrl;
+            showToast('Tải ảnh lên Supabase thành công!');
+            return;
+          }
+        }
+      }
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        if (urlField) urlField.value = ev.target.result;
+        showToast('Đã nạp ảnh từ máy (chế độ xem trước)');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // =========================================================================
+    // RENDER GIAO DIỆN
+    // =========================================================================
+    function renderPinScreen() {
+      return `
+        <div class="min-h-screen flex items-center justify-center p-4">
+          <div id="pin-card" class="glass w-full max-w-sm rounded-3xl p-6 sm:p-8 shadow-2xl border border-sky-400/25">
+            <div class="flex flex-col items-center text-center mb-7">
+              <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-sky-400 to-cyan-600 flex items-center justify-center azur-glow mb-4">
+                <i data-lucide="shield-check" class="w-8 h-8 text-white"></i>
+              </div>
+              <h1 class="text-2xl font-extrabold tracking-tight bg-gradient-to-r from-sky-300 via-cyan-200 to-blue-400 bg-clip-text text-transparent">
+                LCT-Azur
+              </h1>
+              <p class="text-slate-400 text-xs mt-1.5">Hệ thống Đặt Dịch Vụ Cày Thuê Blox Fruit</p>
+            </div>
+
+            <form onsubmit="handlePinSubmit(event)" class="space-y-4">
+              <div>
+                <label class="block text-xs font-medium text-slate-300 mb-2">Nhập mã PIN truy cập</label>
+                <div class="relative">
+                  <input
+                    id="pin-input"
+                    type="${state.pinShow ? 'text' : 'password'}"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    value="${escapeHtml(state.pinInput)}"
+                    oninput="state.pinInput = this.value; state.pinError = '';"
+                    placeholder="••••••••"
+                    class="w-full h-12 rounded-xl bg-slate-950/75 border ${state.pinError ? 'border-rose-500/80' : 'border-sky-500/30 focus:border-sky-400'} px-4 pr-11 text-center font-mono text-lg tracking-[0.22em] text-sky-100 placeholder:text-slate-600 outline-none transition"
+                  />
+                  <button
+                    type="button"
+                    onclick="state.pinShow = !state.pinShow; render();"
+                    class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-sky-300 p-1"
+                    title="${state.pinShow ? 'Ẩn mã' : 'Hiện mã'}"
+                  >
+                    <i data-lucide="${state.pinShow ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
+                  </button>
+                </div>
+                ${state.pinError ? `<p class="text-rose-400 text-xs mt-2 flex items-center justify-center gap-1"><i data-lucide="alert-circle" class="w-3.5 h-3.5"></i>${escapeHtml(state.pinError)}</p>` : ''}
+              </div>
+
+              <button
+                type="submit"
+                class="w-full h-12 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 active:scale-[0.99] text-slate-950 font-bold text-sm shadow-lg shadow-sky-500/25 transition flex items-center justify-center gap-2"
+              >
+                <i data-lucide="log-in" class="w-4 h-4"></i>
+                Xác Nhận Truy Cập
+              </button>
+            </form>
+
+            <div class="mt-6 pt-5 border-t border-slate-800/80 grid grid-cols-3 gap-2">
+              ${[1,2,3,4,5,6,7,8,9,'C',0,'⌫'].map(k => `
+                <button
+                  type="button"
+                  onclick="pressKeypad('${k}')"
+                  class="h-11 rounded-xl bg-slate-900/70 hover:bg-sky-500/15 active:bg-sky-500/25 border border-slate-800 text-slate-200 font-mono text-sm font-semibold transition"
+                >${k}</button>
+              `).join('')}
+            </div>
+
+            <p class="text-center text-[11px] text-slate-500 mt-5">
+              Mã Khách Hàng: <span class="font-mono text-sky-400">2810</span>
+            </p>
+          </div>
+        </div>
+      `;
+    }
+
+    function pressKeypad(k) {
+      if (k === 'C') state.pinInput = '';
+      else if (k === '⌫') state.pinInput = state.pinInput.slice(0, -1);
+      else state.pinInput += k;
+      state.pinError = '';
+      render();
+    }
+
+    function renderHeader() {
+      const { count } = getCartTotals();
+      const isAdminView = state.role === 'admin' && !state.previewUserMode;
+      return `
+        <header class="sticky top-0 z-40 glass border-b border-sky-500/15">
+          <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 to-cyan-600 flex items-center justify-center shrink-0 azur-glow">
+                <i data-lucide="zap" class="w-5 h-5 text-white"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="font-extrabold text-base leading-tight tracking-tight text-white truncate">LCT-Azur</div>
+                <div class="text-[11px] text-sky-300/80 truncate">${isAdminView ? 'Bảng Quản Trị Admin' : 'Cày Thuê Blox Fruit'}</div>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+              ${state.role === 'admin' ? `
+                <button
+                  onclick="state.previewUserMode = !state.previewUserMode; render();"
+                  class="h-9 px-3 rounded-xl border border-sky-400/30 bg-sky-500/10 hover:bg-sky-500/20 text-sky-200 text-xs font-semibold flex items-center gap-1.5 transition"
+                >
+                  <i data-lucide="${state.previewUserMode ? 'shield' : 'eye'}" class="w-3.5 h-3.5"></i>
+                  <span class="hidden sm:inline">${state.previewUserMode ? 'Quay lại Admin' : 'Xem giao diện User'}</span>
+                </button>
+              ` : ''}
+
+              ${!isAdminView ? `
+                <button
+                  onclick="state.cartOpen = true; render();"
+                  class="relative h-9 px-3 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-md shadow-sky-500/20 transition"
+                >
+                  <i data-lucide="shopping-cart" class="w-4 h-4"></i>
+                  <span class="hidden sm:inline">Giỏ hàng</span>
+                  ${count > 0 ? `<span class="px-1.5 py-0.5 rounded-full bg-slate-950 text-sky-300 font-mono text-[10px] leading-none">${count}</span>` : ''}
+                </button>
+              ` : ''}
+
+              <button
+                onclick="logout()"
+                class="h-9 w-9 sm:w-auto sm:px-3 rounded-xl border border-slate-700/80 bg-slate-900/70 hover:bg-rose-500/15 hover:border-rose-500/40 hover:text-rose-300 text-slate-300 text-xs font-medium flex items-center justify-center gap-1.5 transition"
+                title="Đăng xuất"
+              >
+                <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">Đăng xuất</span>
+              </button>
+            </div>
+          </div>
+        </header>
+      `;
+    }
+
+    function renderUserStore() {
+      const q = state.searchQuery.trim().toLowerCase();
+      const filtered = state.products.filter(p => {
+        if (!p.is_active) return false;
+        const matchCat = state.selectedCategory === 'Tất cả' || p.category === state.selectedCategory;
+        const matchQ = !q || p.name.toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+
+      return `
+        <main class="max-w-6xl mx-auto px-4 py-6 pb-24">
+          <!-- Hero banner -->
+          <section class="glass-card rounded-3xl p-5 sm:p-7 mb-6 relative overflow-hidden">
+            <div class="relative z-10 max-w-2xl">
+              <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-300 text-xs font-medium mb-3">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Uy tín • Nhanh chóng • Bảo mật tài khoản
+              </div>
+              <h2 class="text-xl sm:text-3xl font-extrabold text-white tracking-tight">
+                Đặt Dịch Vụ <span class="text-sky-400">Blox Fruit</span> Giá Tốt Tại LCT-Azur
+              </h2>
+              <p class="text-slate-300/90 text-xs sm:text-sm mt-2 leading-relaxed">
+                Chọn các gói dịch vụ bên dưới, hệ thống tự động tính Thuế Điện Tử 10% và xuất hóa đơn TXT chuẩn để bạn sao chép gửi inbox Admin ngay lập tức.
+              </p>
+            </div>
+          </section>
+
+          <!-- Search & Filter -->
+          <div class="flex flex-col sm:flex-row gap-3 mb-5">
+            <div class="relative flex-1">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+              <input
+                type="text"
+                value="${escapeHtml(state.searchQuery)}"
+                oninput="state.searchQuery = this.value; render();"
+                placeholder="Tìm dịch vụ (VD: Max Level, V4, CDK...)"
+                class="w-full h-11 rounded-xl bg-slate-900/80 border border-sky-500/20 focus:border-sky-400 pl-10 pr-4 text-sm text-white placeholder:text-slate-500 outline-none transition"
+              />
+            </div>
+          </div>
+
+          <div class="flex gap-2 overflow-x-auto pb-2 mb-5 no-scrollbar">
+            ${getAllCategories(true).map(cat => {
+              const active = state.selectedCategory === cat;
+              return `
+                <button
+                  onclick="state.selectedCategory = '${cat}'; render();"
+                  class="shrink-0 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition ${
+                    active
+                      ? 'bg-sky-500 text-slate-950 border-sky-400 shadow-md shadow-sky-500/25'
+                      : 'bg-slate-900/70 text-slate-300 border-slate-700/80 hover:border-sky-500/40'
+                  }"
+                >${cat}</button>
+              `;
+            }).join('')}
+          </div>
+
+          <!-- Product Grid -->
+          ${filtered.length === 0 ? `
+            <div class="glass rounded-2xl p-10 text-center">
+              <i data-lucide="package-search" class="w-10 h-10 text-slate-500 mx-auto mb-2"></i>
+              <p class="text-slate-300 font-medium text-sm">Không tìm thấy dịch vụ phù hợp.</p>
+            </div>
+          ` : `
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              ${filtered.map(p => {
+                const inCart = state.cart.find(c => c.id === p.id);
+                return `
+                  <article class="glass-card rounded-2xl overflow-hidden flex flex-col">
+                    <div class="h-36 w-full relative overflow-hidden bg-slate-900">
+                      ${p.image_url ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';" /><div style="display:none" class="w-full h-full">${getCategorySVG(p.category)}</div>` : getCategorySVG(p.category)}
+                      <span class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-950/75 border border-sky-400/30 text-sky-300 backdrop-blur-sm">
+                        ${escapeHtml(p.category)}
+                      </span>
+                    </div>
+                    <div class="p-4 flex-1 flex flex-col">
+                      <h3 class="font-bold text-white text-base leading-snug">${escapeHtml(p.name)}</h3>
+                      <p class="text-slate-400 text-xs mt-1.5 line-clamp-2 flex-1">${escapeHtml(p.description || 'Dịch vụ uy tín tại LCT-Azur.')}</p>
+                      <div class="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2">
+                        <div>
+                          <div class="text-[10px] text-slate-500 uppercase font-medium">Giá dịch vụ</div>
+                          <div class="font-mono font-bold text-sky-400 text-base">${formatVND(p.price)} <span class="text-xs font-sans font-normal text-slate-400">đ</span></div>
+                        </div>
+                        <button
+                          onclick="addToCart('${p.id}')"
+                          class="h-9 px-3.5 rounded-xl bg-sky-500/15 hover:bg-sky-500 border border-sky-400/40 text-sky-200 hover:text-slate-950 font-semibold text-xs flex items-center gap-1.5 transition"
+                        >
+                          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                          ${inCart ? `Thêm (${inCart.qty})` : 'Chọn'}
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </main>
+      `;
+    }
+
+    function renderCartDrawer() {
+      if (!state.cartOpen) return '';
+      const { x, y, txFee, secFee, total, count } = getCartTotals();
+      const orderText = buildOrderText();
+
+      return `
+        <div class="fixed inset-0 z-50 flex justify-end">
+          <div onclick="state.cartOpen = false; render();" class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm"></div>
+          <aside class="relative z-10 w-full max-w-md bg-[#071022] border-l border-sky-500/25 h-full flex flex-col shadow-2xl">
+            <!-- Header -->
+            <div class="px-5 h-16 border-b border-slate-800 flex items-center justify-between shrink-0">
+              <div class="flex items-center gap-2">
+                <i data-lucide="shopping-bag" class="w-5 h-5 text-sky-400"></i>
+                <h2 class="font-bold text-white text-base">Giỏ Hàng (${count})</h2>
+              </div>
+              <button onclick="state.cartOpen = false; render();" class="w-8 h-8 rounded-lg hover:bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white">
+                <i data-lucide="x" class="w-5 h-5"></i>
+              </button>
+            </div>
+
+            <!-- Body -->
+            <div class="flex-1 overflow-y-auto p-4 space-y-4">
+              ${state.cart.length === 0 ? `
+                <div class="text-center py-12">
+                  <i data-lucide="shopping-cart" class="w-10 h-10 text-slate-600 mx-auto mb-2"></i>
+                  <p class="text-slate-400 text-sm">Giỏ hàng đang trống.</p>
+                </div>
+              ` : `
+                <div class="space-y-2.5">
+                  ${state.cart.map(item => `
+                    <div class="glass rounded-xl p-3 flex items-center justify-between gap-3">
+                      <div class="min-w-0 flex-1">
+                        <div class="text-sm font-semibold text-white truncate">${escapeHtml(item.name)}</div>
+                        <div class="text-xs font-mono text-sky-400 mt-0.5">${formatVND(item.price)} đ</div>
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <button onclick="updateCartQty('${item.id}', -1)" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-white flex items-center justify-center">
+                          <i data-lucide="minus" class="w-3.5 h-3.5"></i>
+                        </button>
+                        <span class="w-6 text-center font-mono text-xs font-bold text-white">${item.qty}</span>
+                        <button onclick="updateCartQty('${item.id}', 1)" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-white flex items-center justify-center">
+                          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                        </button>
+                        <button onclick="removeFromCart('${item.id}')" class="w-7 h-7 rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 flex items-center justify-center ml-1">
+                          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        </button>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+
+                <!-- Summary Numbers -->
+                <div class="glass rounded-2xl p-4 space-y-2 text-xs">
+                  <div class="flex justify-between text-slate-300">
+                    <span>Giá thành</span>
+                    <span class="font-mono font-semibold text-white">${formatVND(x)} đ</span>
+                  </div>
+                  <div class="flex justify-between text-slate-300">
+                    <span>Thuế Điện Tử (10%)</span>
+                    <span class="font-mono font-semibold text-amber-300">${formatVND(y)} đ</span>
+                  </div>
+                  <div class="flex justify-between text-slate-300">
+                    <span>Phí Xử Lý Giao Dịch (2%)</span>
+                    <span class="font-mono font-semibold text-cyan-300">${formatVND(txFee)} đ</span>
+                  </div>
+                  <div class="flex justify-between text-slate-300">
+                    <span>Phí bảo mật thông tin (3%)</span>
+                    <span class="font-mono font-semibold text-sky-300">${formatVND(secFee)} đ</span>
+                  </div>
+                  <div class="pt-2 border-t border-slate-700/80 flex justify-between text-sm font-bold">
+                    <span class="text-white">Tổng thanh toán</span>
+                    <span class="font-mono text-sky-400">${formatVND(total)} vnd</span>
+                  </div>
+                </div>
+
+                <!-- TXT Receipt Preview -->
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-semibold text-slate-300">Xem trước hóa đơn TXT</span>
+                    <div class="inline-flex rounded-lg bg-slate-900 p-0.5 border border-slate-800">
+                      <button
+                        type="button"
+                        onclick="state.receiptStyle = 'framed'; render();"
+                        class="px-2 py-1 rounded-md text-[10px] font-semibold transition ${state.receiptStyle === 'framed' ? 'bg-sky-500 text-slate-950' : 'text-slate-400 hover:text-white'}"
+                      >Khung đẹp</button>
+                      <button
+                        type="button"
+                        onclick="state.receiptStyle = 'compact'; render();"
+                        class="px-2 py-1 rounded-md text-[10px] font-semibold transition ${state.receiptStyle === 'compact' ? 'bg-sky-500 text-slate-950' : 'text-slate-400 hover:text-white'}"
+                      >Rút gọn</button>
+                    </div>
+                  </div>
+
+                  <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      ${state.includeDetails ? 'checked' : ''}
+                      onchange="state.includeDetails = this.checked; render();"
+                      class="rounded border-slate-600 bg-slate-900 text-sky-500 focus:ring-0"
+                    />
+                    Kèm chi tiết dịch vụ
+                  </label>
+
+                  <div class="rounded-2xl border border-sky-400/30 bg-[#030712] overflow-hidden shadow-lg shadow-sky-900/20">
+                    <div class="px-3 py-2 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between">
+                      <div class="flex items-center gap-1.5">
+                        <span class="w-2.5 h-2.5 rounded-full bg-rose-500/80"></span>
+                        <span class="w-2.5 h-2.5 rounded-full bg-amber-500/80"></span>
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500/80"></span>
+                      </div>
+                      <span class="font-mono text-[10px] text-sky-300">LCT-Azur_Order.txt</span>
+                    </div>
+                    <pre class="p-3.5 font-mono text-[11px] leading-relaxed text-sky-100 whitespace-pre-wrap overflow-x-auto">${escapeHtml(orderText)}</pre>
+                  </div>
+                </div>
+              `}
+            </div>
+
+            <!-- Footer -->
+            ${state.cart.length > 0 ? `
+              <div class="p-4 border-t border-slate-800 bg-[#071022] shrink-0">
+                <button
+                  onclick="copyOrderText()"
+                  class="w-full h-12 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 active:scale-[0.99] text-slate-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-sky-500/25 transition"
+                >
+                  <i data-lucide="copy" class="w-4 h-4"></i>
+                  Sao chép gửi inbox Admin
+                </button>
+              </div>
+            ` : ''}
+          </aside>
+        </div>
+      `;
+    }
+
+    function renderAdminPanel() {
+      const totalServices = state.products.length;
+      const activeServices = state.products.filter(p => p.is_active).length;
+
+      return `
+        <main class="max-w-6xl mx-auto px-4 py-6 pb-20 space-y-6">
+          <!-- Stats -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="glass-card rounded-2xl p-4">
+              <div class="text-xs text-slate-400">Tổng dịch vụ</div>
+              <div class="font-mono text-2xl font-bold text-white mt-1">${totalServices}</div>
+            </div>
+            <div class="glass-card rounded-2xl p-4">
+              <div class="text-xs text-slate-400">Đang mở bán</div>
+              <div class="font-mono text-2xl font-bold text-sky-400 mt-1">${activeServices}</div>
+            </div>
+            <div class="glass-card rounded-2xl p-4">
+              <div class="text-xs text-slate-400">Tạm ngưng</div>
+              <div class="font-mono text-2xl font-bold text-amber-400 mt-1">${totalServices - activeServices}</div>
+            </div>
+            <div class="glass-card rounded-2xl p-4">
+              <div class="text-xs text-slate-400">Cơ sở dữ liệu</div>
+              <div class="text-sm font-bold ${supabaseClient ? 'text-emerald-400' : 'text-sky-300'} mt-2">
+                ${supabaseClient ? 'Supabase Online' : 'Local / Mock Data'}
+              </div>
+            </div>
+          </div>
+
+          <!-- Actions Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="text-lg font-bold text-white">Quản Lý Dịch Vụ</h2>
+            <div class="flex items-center gap-2">
+              <button
+                onclick="state.sqlModalOpen = true; render();"
+                class="h-10 px-3.5 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition"
+              >
+                <i data-lucide="database" class="w-4 h-4 text-sky-400"></i>
+                SQL Supabase
+              </button>
+              <button
+                onclick="openProductModal(null)"
+                class="h-10 px-4 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 shadow-md shadow-sky-500/20 transition"
+              >
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                Đăng dịch vụ mới
+              </button>
+            </div>
+          </div>
+
+          <!-- Table / List -->
+          <div class="glass rounded-2xl overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr class="border-b border-slate-800 bg-slate-900/60 text-xs text-slate-400">
+                    <th class="py-3 px-4 font-semibold">Dịch vụ</th>
+                    <th class="py-3 px-4 font-semibold">Danh mục</th>
+                    <th class="py-3 px-4 font-semibold">Giá (VND)</th>
+                    <th class="py-3 px-4 font-semibold">Trạng thái</th>
+                    <th class="py-3 px-4 font-semibold text-right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/70">
+                  ${state.products.map(p => `
+                    <tr class="hover:bg-sky-500/5 transition">
+                      <td class="py-3 px-4">
+                        <div class="font-semibold text-white">${escapeHtml(p.name)}</div>
+                        <div class="text-xs text-slate-400 truncate max-w-xs">${escapeHtml(p.description)}</div>
+                      </td>
+                      <td class="py-3 px-4">
+                        <span class="px-2 py-0.5 rounded-full text-[11px] bg-sky-500/15 text-sky-300 border border-sky-400/20">${escapeHtml(p.category)}</span>
+                      </td>
+                      <td class="py-3 px-4 font-mono font-semibold text-sky-400">${formatVND(p.price)}</td>
+                      <td class="py-3 px-4">
+                        <button
+                          onclick="toggleProductActive('${p.id}')"
+                          class="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+                            p.is_active
+                              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
+                              : 'bg-slate-800 text-slate-400 border-slate-700 hover:bg-slate-700'
+                          }"
+                        >
+                          ${p.is_active ? 'Đang mở nhận' : 'Tạm ngưng'}
+                        </button>
+                      </td>
+                      <td class="py-3 px-4 text-right whitespace-nowrap">
+                        <button onclick="openProductModal(state.products.find(x => x.id === '${p.id}'))" class="p-1.5 rounded-lg hover:bg-sky-500/20 text-sky-300 mr-1" title="Sửa">
+                          <i data-lucide="pencil" class="w-4 h-4"></i>
+                        </button>
+                        <button onclick="state.deleteConfirmId = '${p.id}'; render();" class="p-1.5 rounded-lg hover:bg-rose-500/20 text-rose-400" title="Xóa">
+                          <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </main>
+      `;
+    }
+
+    function renderProductModal() {
+      if (!state.productModalOpen) return '';
+      const p = state.editingProduct || { name: '', category: 'Level', price: '', description: '', image_url: '', is_active: true };
+      const cats = getAllCategories(false);
+      return `
+        <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div onclick="closeProductModal()" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm"></div>
+          <div class="relative z-10 glass w-full max-w-lg rounded-2xl p-5 sm:p-6 max-h-[90vh] overflow-y-auto border border-sky-400/25">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="text-base font-bold text-white">${state.editingProduct ? 'Sửa Dịch Vụ' : 'Đăng Dịch Vụ Mới'}</h3>
+              <button onclick="closeProductModal()" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <form onsubmit="handleSaveProduct(event)" class="space-y-3.5 text-sm">
+              <div>
+                <label class="block text-xs text-slate-300 mb-1">Tên dịch vụ *</label>
+                <input name="name" required value="${escapeHtml(p.name)}" class="w-full h-10 rounded-xl bg-slate-950/80 border border-slate-700 focus:border-sky-400 px-3 text-white outline-none" placeholder="VD: Cày Max Level" />
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <div class="flex items-center justify-between mb-1">
+                    <label class="block text-xs text-slate-300">Danh mục</label>
+                    <button type="button" onclick="promptAddCategory()" class="text-[11px] text-sky-400 hover:text-sky-300 font-semibold">+ Thêm mục</button>
+                  </div>
+                  <input id="prod-category-input" name="category" list="category-list" value="${escapeHtml(p.category || 'Level')}" class="w-full h-10 rounded-xl bg-slate-950/80 border border-slate-700 focus:border-sky-400 px-3 text-white outline-none" placeholder="Chọn hoặc gõ mục mới..." />
+                  <datalist id="category-list">
+                    ${cats.map(c => `<option value="${escapeHtml(c)}"></option>`).join('')}
+                  </datalist>
+                </div>
+                <div>
+                  <label class="block text-xs text-slate-300 mb-1">Giá (VND) *</label>
+                  <input name="price" type="number" min="1000" required value="${escapeHtml(p.price)}" class="w-full h-10 rounded-xl bg-slate-950/80 border border-slate-700 focus:border-sky-400 px-3 font-mono text-white outline-none" placeholder="50000" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs text-slate-300 mb-1">Mô tả chi tiết / lưu ý</label>
+                <textarea name="description" rows="2" class="w-full rounded-xl bg-slate-950/80 border border-slate-700 focus:border-sky-400 p-3 text-white outline-none" placeholder="Ghi chú thời gian hoàn thành, yêu cầu tài khoản...">${escapeHtml(p.description)}</textarea>
+              </div>
+              <div>
+                <label class="block text-xs text-slate-300 mb-1">Link ảnh hoặc tải ảnh lên</label>
+                <div class="flex gap-2">
+                  <input id="prod-image-url" name="image_url" value="${escapeHtml(p.image_url)}" class="flex-1 h-10 rounded-xl bg-slate-950/80 border border-slate-700 focus:border-sky-400 px-3 text-white outline-none text-xs" placeholder="https://..." />
+                  <label class="h-10 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0">
+                    <i data-lucide="upload" class="w-3.5 h-3.5"></i> Tải lên
+                    <input type="file" accept="image/*" class="hidden" onchange="handleImageUpload(this)" />
+                  </label>
+                </div>
+              </div>
+              <label class="flex items-center gap-2 text-xs text-slate-300 pt-1">
+                <input type="checkbox" name="is_active" ${p.is_active ? 'checked' : ''} class="rounded border-slate-600 bg-slate-900 text-sky-500" />
+                Mở nhận đơn ngay
+              </label>
+              <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+                <button type="button" onclick="closeProductModal()" class="h-10 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">Hủy</button>
+                <button type="submit" class="h-10 px-5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold">Lưu dịch vụ</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDeleteModal() {
+      if (!state.deleteConfirmId) return '';
+      return `
+        <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div onclick="state.deleteConfirmId = null; render();" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm"></div>
+          <div class="relative z-10 glass w-full max-w-sm rounded-2xl p-6 text-center border border-rose-500/30">
+            <div class="w-12 h-12 rounded-2xl bg-rose-500/15 text-rose-400 flex items-center justify-center mx-auto mb-3">
+              <i data-lucide="trash-2" class="w-6 h-6"></i>
+            </div>
+            <h3 class="font-bold text-white text-base">Xác nhận xóa dịch vụ?</h3>
+            <p class="text-slate-400 text-xs mt-1">Hành động này không thể hoàn tác.</p>
+            <div class="flex gap-2 mt-5">
+              <button onclick="state.deleteConfirmId = null; render();" class="flex-1 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">Hủy</button>
+              <button onclick="confirmDeleteProduct()" class="flex-1 h-10 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold">Xóa ngay</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderSqlModal() {
+      if (!state.sqlModalOpen) return '';
+      const sql = `-- Chạy đoạn SQL này trong Supabase SQL Editor
+create table if not exists public.products (
+  id uuid default gen_random_uuid() primary key,
+  name text not null,
+  category text not null,
+  description text,
+  price integer not null,
+  image_url text,
+  is_active boolean default true,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- Bật Row Level Security (RLS)
+alter table public.products enable row level security;
+
+-- Cho phép mọi người đọc danh sách sản phẩm
+create policy "Public read products" on public.products
+  for select using (true);
+
+-- Cho phép thêm/sửa/xóa (dùng cho Admin demo; khi deploy thực tế nên gắn Auth)
+create policy "Admin write products" on public.products
+  for all using (true) with check (true);`;
+
+      return `
+        <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div onclick="state.sqlModalOpen = false; render();" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm"></div>
+          <div class="relative z-10 glass w-full max-w-2xl rounded-2xl p-5 sm:p-6 max-h-[90vh] overflow-y-auto border border-sky-400/25">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-bold text-white text-base">Hướng Dẫn SQL & Kết Nối Supabase</h3>
+              <button onclick="state.sqlModalOpen = false; render();" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <p class="text-xs text-slate-300 mb-3">1. Tạo bảng <code class="text-sky-300">products</code> bằng đoạn SQL sau trong Supabase SQL Editor (và tạo bucket public tên <code class="text-sky-300">service-images</code> nếu muốn upload ảnh):</p>
+            <pre class="p-3.5 rounded-xl bg-[#030712] border border-slate-800 font-mono text-[11px] text-sky-100 overflow-x-auto mb-4">${escapeHtml(sql)}</pre>
+            <p class="text-xs text-slate-300 mb-2">2. Nhập thông tin dự án Supabase để kết nối trực tiếp (để trống nếu dùng dữ liệu mẫu):</p>
+            <div class="grid sm:grid-cols-2 gap-2.5">
+              <input id="sb-url" value="${escapeHtml(SUPABASE_CONFIG.url)}" placeholder="VITE_SUPABASE_URL" class="h-9 rounded-lg bg-slate-950 border border-slate-700 px-3 text-xs text-white outline-none" />
+              <input id="sb-key" value="${escapeHtml(SUPABASE_CONFIG.anonKey)}" placeholder="VITE_SUPABASE_ANON_KEY" class="h-9 rounded-lg bg-slate-950 border border-slate-700 px-3 text-xs text-white outline-none" />
+            </div>
+            <div class="flex justify-end gap-2 mt-4">
+              <button onclick="localStorage.removeItem('lct_sb_url'); localStorage.removeItem('lct_sb_key'); location.reload();" class="h-9 px-3 rounded-lg bg-slate-800 text-slate-300 text-xs font-semibold">Dùng Mock Data</button>
+              <button onclick="const u=document.getElementById('sb-url').value.trim(); const k=document.getElementById('sb-key').value.trim(); localStorage.setItem('lct_sb_url', u); localStorage.setItem('lct_sb_key', k); location.reload();" class="h-9 px-4 rounded-lg bg-sky-500 text-slate-950 text-xs font-bold">Lưu & Kết nối</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function promptAddCategory() {
+      const val = prompt('Nhập tên mục / danh mục mới (VD: Boss, Event, Sea 3):');
+      if (!val) return;
+      const added = addCustomCategory(val);
+      if (added) {
+        const inp = document.getElementById('prod-category-input');
+        if (inp) inp.value = added;
+        const dl = document.getElementById('category-list');
+        if (dl && !Array.from(dl.options).some(o => o.value === added)) {
+          const opt = document.createElement('option');
+          opt.value = added;
+          dl.appendChild(opt);
+        }
+      }
+    }
+
+    function render() {
+      const app = document.getElementById('app');
+      if (!state.role) {
+        app.innerHTML = renderPinScreen();
+      } else {
+        const isAdminView = state.role === 'admin' && !state.previewUserMode;
+        app.innerHTML = `
+          ${renderHeader()}
+          ${isAdminView ? renderAdminPanel() : renderUserStore()}
+          ${!isAdminView ? renderCartDrawer() : ''}
+          ${renderProductModal()}
+          ${renderDeleteModal()}
+          ${renderSqlModal()}
+        `;
+      }
+      if (window.lucide) {
+        lucide.createIcons();
+      }
+    }
+
+    loadProducts();
+  </script>
+</body>
+</html>
