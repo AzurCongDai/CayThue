@@ -600,6 +600,92 @@
     }
 
     // Upload ảnh (lên Supabase Storage nếu có, không thì đọc Base64 tạm)
+    
+async function importBulkProducts() {
+  const textarea = document.getElementById('bulk-products-input');
+  const raw = textarea?.value.trim();
+
+  if (!raw) {
+    showToast('Vui lòng dán danh sách dịch vụ!', 'error');
+    return;
+  }
+
+  const lines = raw.split(/\r?\n/).filter(line => line.trim());
+  const valid = [];
+  const errors = [];
+
+  lines.forEach((line, index) => {
+    const separator = line.includes('\t') ? '\t' : '|';
+    const cols = line.split(separator).map(x => x.trim());
+
+    if (cols[0]?.toLowerCase() === 'tên') return;
+
+    if (cols.length < 4 || !cols[0] || !cols[1]) {
+      errors.push(index + 1);
+      return;
+    }
+
+    const price = Number(cols[2].replace(/[^\d]/g, ''));
+
+    if (!Number.isSafeInteger(price) || price <= 0) {
+      errors.push(index + 1);
+      return;
+    }
+
+    valid.push({
+      name: cols[0],
+      category: cols[1],
+      price,
+      description: cols.slice(3).join(' | '),
+      image_url: '',
+      is_active: true
+    });
+  });
+
+  if (!valid.length) {
+    showToast('Không tìm thấy dịch vụ hợp lệ!', 'error');
+    return;
+  }
+
+  try {
+    let inserted = [];
+
+    valid.forEach(p => addCustomCategory(p.category));
+
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient
+        .from('products')
+        .insert(valid)
+        .select();
+
+      if (error) throw error;
+      inserted = data || [];
+    } else {
+      inserted = valid.map(p => ({
+        ...p,
+        id: crypto.randomUUID
+          ? crypto.randomUUID()
+          : 'id-' + Date.now() + Math.random(),
+        created_at: new Date().toISOString()
+      }));
+    }
+
+    state.products.unshift(...inserted);
+    saveLocalProducts();
+
+    textarea.value = '';
+
+    showToast(
+      `Đã thêm ${inserted.length} dịch vụ!` +
+      (errors.length ? ` ${errors.length} dòng lỗi.` : '')
+    );
+
+    render();
+  } catch (error) {
+    showToast('Lỗi thêm dịch vụ: ' + error.message, 'error');
+  }
+}
+
     async function handleImageUpload(input) {
       const file = input.files && input.files[0];
       if (!file) return;
@@ -1040,6 +1126,53 @@
           </div>
 
           <!-- Table / List -->
+          
+<!-- BULK IMPORT -->
+<div class="glass-card rounded-2xl p-4 sm:p-5 space-y-3">
+  <div class="flex items-center gap-2">
+    <div class="w-10 h-10 rounded-xl bg-sky-500/15 flex items-center justify-center">
+      <i data-lucide="layers" class="w-5 h-5 text-sky-400"></i>
+    </div>
+    <div>
+      <h3 class="font-bold text-white text-sm">Thêm nhanh nhiều dịch vụ</h3>
+      <p class="text-xs text-slate-400">Nhập hàng loạt chỉ bằng một lần dán</p>
+    </div>
+  </div>
+
+  <div class="text-xs text-slate-400">
+    Định dạng mỗi dòng:
+    <span class="text-sky-300">Tên | Mục | Giá | Mô tả</span>
+  </div>
+
+  <textarea
+    id="bulk-products-input"
+    rows="7"
+    class="w-full rounded-xl bg-slate-950/80 border border-sky-500/20 focus:border-sky-400 p-3 text-xs font-mono text-white outline-none"
+    placeholder="Cày Max Level | Level | 50000 | Cày lên cấp tối đa
+Up Race V4 | V4 | 120000 | Hỗ trợ Trial
+Farm Fragment | Raid | 30000 | Farm mảnh vỡ"></textarea>
+
+  <div class="flex flex-wrap gap-2">
+    <button
+      onclick="importBulkProducts()"
+      class="flex-1 h-11 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 text-slate-950 font-bold text-xs flex items-center justify-center gap-2">
+      <i data-lucide="upload-cloud" class="w-4 h-4"></i>
+      Thêm tất cả dịch vụ
+    </button>
+
+    <button
+      onclick="document.getElementById('bulk-products-input').value=''"
+      class="h-11 px-4 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold">
+      Xóa nội dung
+    </button>
+  </div>
+
+  <p class="text-[11px] text-slate-500">
+    Hỗ trợ phân cách bằng dấu | hoặc phím Tab.
+    Giá nhập bằng VND, mỗi dịch vụ một dòng.
+  </p>
+</div>
+
           <div class="glass rounded-2xl overflow-hidden">
             <div class="overflow-x-auto">
               <table class="w-full text-left border-collapse text-sm">
